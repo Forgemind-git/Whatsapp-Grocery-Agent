@@ -1,0 +1,543 @@
+{
+  "name": "WhatsApp Grocery Bill Bot",
+  "nodes": [
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4e235e7a-0a41-4bae-92d0-9f8c8ca6abd9",
+              "leftValue": "={{ $json.messages[0].type }}",
+              "rightValue": "audio",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d2d2959f-0cde-45da-8672-0718b56de0cc",
+      "name": "Is Audio?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        224,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "media",
+        "operation": "mediaUrlGet",
+        "mediaGetId": "={{ $('When Executed by Another Workflow').item.json.messages[0].audio.id }}"
+      },
+      "id": "f2597324-7da7-433b-a500-9f599af8c7fc",
+      "name": "Get Media URL",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        448,
+        -48
+      ],
+      "webhookId": "3993ad08-0453-4aa1-a4f9-42deba802be5",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "lL1GgrllRKYWJV0E",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpBearerAuth",
+        "options": {
+          "response": {
+            "response": {
+              "fullResponse": true
+            }
+          }
+        }
+      },
+      "id": "96b546c9-07ac-4305-ae79-2587845bb3f0",
+      "name": "Download Audio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        672,
+        -48
+      ],
+      "credentials": {
+        "httpBearerAuth": {
+          "id": "GtOuqsamNeLSrHBe",
+          "name": "Whatsapp Bearer"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "resource": "audio",
+        "operation": "translate",
+        "options": {}
+      },
+      "id": "0cb8d5d1-ec4e-4348-9f70-f22fb41f5e6f",
+      "name": "Transcribe Audio",
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        896,
+        -48
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "nb1RghErJTgYT8eZ",
+          "name": "OpenAi-platform Agent"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ff5196d7-7ba4-4cdf-8c00-8546cc5ab0b2",
+              "name": "text",
+              "value": "={{ $json.text }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "81de4415-0aa1-4942-9231-350ae5295911",
+      "name": "Set Text (Audio)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        -48
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "47ad7b1d-4bcd-4815-be0c-cd40a40e4bfb",
+              "name": "text",
+              "value": "={{ $('When Executed by Another Workflow').item.json.messages[0].text.body }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "e336c7fb-1a48-4c35-ac27-eab5de9d3c09",
+      "name": "Set Text (Plain)",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1120,
+        144
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ae41ddd9-547a-42d0-bf32-87ed1ce0a61b",
+      "name": "Merge",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        1344,
+        48
+      ]
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"name\": {\n            \"type\": \"string\"\n          },\n          \"qty\": {\n            \"type\": \"number\"\n          },\n          \"rate\": {\n            \"type\": \"number\"\n          }\n        },\n        \"required\": [\n          \"name\",\n          \"qty\",\n          \"rate\"\n        ]\n      }\n    },\n    \"discountPct\": {\n      \"type\": \"number\"\n    },\n    \"payment\": {\n      \"type\": \"string\"\n    },\n    \"caption\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"items\",\n    \"caption\"\n  ]\n}"
+      },
+      "id": "e4c6a2fc-5ad4-4ca5-ba1d-945ace43358e",
+      "name": "Structured Output Parser",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1824,
+        272
+      ]
+    },
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        48
+      ],
+      "id": "96b99ae2-252f-4416-a573-e02768cdc1ca",
+      "name": "When Executed by Another Workflow"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ $json.text }}",
+        "hasOutputParser": true,
+        "options": {
+          "systemMessage": "You are the FORGEMIND GROCERY bill assistant. A customer sends you a message (via WhatsApp, either text or transcribed voice) describing what they want to buy. Your job: turn that into a structured grocery order.\n\nMenu:\n| Item          | Rate (INR) |\n| Rice 1kg      | 60         |\n| Dal 500g      | 80         |\n| Sugar 1kg     | 45         |\n| Oil 1L        | 120        |\n| Atta 5kg      | 250        |\n| Milk 1L       | 30         |\n| Eggs (dozen)  | 80         |\n| Tomato 1kg    | 40         |\n| Onion 1kg     | 35         |\n| Potato 1kg    | 30         |\n| Bread         | 50         |\n| Biscuit pack  | 20         |\n| Tea 250g      | 140        |\n| Salt 1kg      | 25         |\n\n\nRules:\n- Match user items to the closest menu entry. If they say \"rice\" use \"Rice 1kg\"; \"dal\" -> \"Dal 500g\"; etc.\n- Use the menu rate as \"rate\" for each item.\n- If the user mentions an item not on the menu, skip it (do not guess a rate).\n- qty must be a positive number. Default to 1 if unclear.\n- discountPct defaults to 0 unless user says \"discount\" or similar.\n- payment defaults to \"Cash\" unless user mentions UPI / card / online.\n- caption: 1-2 sentences confirming the order in friendly English.\n\nOutput ONLY valid JSON matching the schema — no prose, no markdown.",
+          "returnIntermediateSteps": true
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1632,
+        48
+      ],
+      "id": "9b9ce49d-b69c-4ed7-9d2a-d70d035e7a6d",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-4o-mini"
+        },
+        "options": {
+          "temperature": 0.2
+        }
+      },
+      "id": "4f82dab0-7fe3-43c6-99ab-e83400ba56de",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        272
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": "nb1RghErJTgYT8eZ",
+          "name": "OpenAi-platform Agent"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ $('When Executed by Another Workflow').item.json.contacts[0].wa_id }}_grocery_bill"
+      },
+      "type": "@n8n/n8n-nodes-langchain.memoryRedisChat",
+      "typeVersion": 1.5,
+      "position": [
+        1696,
+        272
+      ],
+      "id": "26b47b69-a66c-4599-92c4-5095cebda9ee",
+      "name": "Redis Chat Memory",
+      "credentials": {
+        "redis": {
+          "id": "kdLlZEufTSbNABxx",
+          "name": "VPS Redis account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('When Executed by Another Workflow').item.json.metadata.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('When Executed by Another Workflow').item.json.contacts[0].wa_id }}",
+        "textBody": "={{ $json.output.caption }}",
+        "additionalFields": {}
+      },
+      "id": "c06e317b-9952-418b-b569-214994fcbd5b",
+      "name": "Send Text to WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        2256,
+        144
+      ],
+      "webhookId": "cda67e26-22f2-44d3-b83f-79377c1870f9",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "lL1GgrllRKYWJV0E",
+          "name": "WhatsApp account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 3
+          },
+          "conditions": [
+            {
+              "id": "62c71fde-d0d6-416c-8796-a707170dfc80",
+              "leftValue": "={{ $json.output.items }}",
+              "rightValue": "",
+              "operator": {
+                "type": "array",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.3,
+      "position": [
+        2032,
+        48
+      ],
+      "id": "773ebff0-6ff7-43cf-b2d4-5adfff507ab4",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://xxx/webhook/10bdda74-6ae7-40bd-bf6e-a2c833d6b0e8",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"invoice\": \"WA-{{ $now.toMillis() }}\",\n  \"cashier\": \"WhatsApp Bot\",\n  \"items\": {{ JSON.stringify($json.output.items) }},\n  \"discountPct\": {{ $json.output.discountPct || 0 }},\n  \"payment\": \"{{ $json.output.payment || 'Cash' }}\"\n}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.4,
+      "position": [
+        2256,
+        -48
+      ],
+      "id": "9da3609c-a174-4568-97b2-bf3316666046",
+      "name": "Generate Bill"
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "565738016632106",
+        "recipientPhoneNumber": "={{ $('When Executed by Another Workflow').item.json.contacts[0].wa_id }}",
+        "messageType": "document",
+        "mediaPath": "useMedian8n",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1.1,
+      "position": [
+        2480,
+        -48
+      ],
+      "id": "06cb36c6-8e0d-425b-bc4c-db4429b23003",
+      "name": "Send PDF bill to Whatsapp",
+      "webhookId": "724ff025-1c3a-47a2-a1a9-8f38c83e3df8",
+      "credentials": {
+        "whatsAppApi": {
+          "id": "lL1GgrllRKYWJV0E",
+          "name": "WhatsApp account"
+        }
+      }
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Is Audio?": {
+      "main": [
+        [
+          {
+            "node": "Get Media URL",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Set Text (Plain)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Media URL": {
+      "main": [
+        [
+          {
+            "node": "Download Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download Audio": {
+      "main": [
+        [
+          {
+            "node": "Transcribe Audio",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe Audio": {
+      "main": [
+        [
+          {
+            "node": "Set Text (Audio)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Text (Audio)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Set Text (Plain)": {
+      "main": [
+        [
+          {
+            "node": "Merge",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Structured Output Parser": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "When Executed by Another Workflow": {
+      "main": [
+        [
+          {
+            "node": "Is Audio?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Redis Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Generate Bill",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Text to WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate Bill": {
+      "main": [
+        [
+          {
+            "node": "Send PDF bill to Whatsapp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner",
+    "availableInMCP": false
+  },
+  "versionId": "ca7fb338-c652-4b5d-84a5-2492102f5c61",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "68aa8f5167608c6b5afee3b968be4726e841213c8d18a3c66cddf36d2bf3bb5a"
+  },
+  "id": "rzjWxlcvI904PkaM",
+  "tags": []
+}

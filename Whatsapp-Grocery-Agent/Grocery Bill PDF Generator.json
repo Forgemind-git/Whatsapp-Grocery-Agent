@@ -1,0 +1,222 @@
+{
+  "name": "Grocery Bill PDF Generator",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "10bdda74-6ae7-40bd-bf6e-a2c833d6b0e8",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        -96
+      ],
+      "id": "118ebffe-b1ee-4d2f-be07-85e67c641fc2",
+      "name": "Webhook",
+      "webhookId": "10bdda74-6ae7-40bd-bf6e-a2c833d6b0e8"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Grocery Bill PDF Generator — n8n Code node\n// Reads webhook body, renders PDF, returns binary.\nconst input = $input.first().json;\nconst body = (input && typeof input === 'object' && input.body && typeof input.body === 'object') ? input.body : input;\n\nconst result = await (async () => {\n  const items = Array.isArray(body.items) ? body.items : [];\n  const invoice = String(body.invoice || ('GB' + Date.now().toString().slice(-6)));\n  const cashier = String(body.cashier || '-');\n  const discountPct = Number(body.discountPct) || 0;\n  const payment = String(body.payment || 'Cash');\n\n  const now = new Date();\n  const istDateStr = now.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });\n  const istTimeStr = now.toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' });\n\n  let subtotal = 0;\n  const renderItems = [];\n  for (const it of items) {\n    const name = String(it.name || '').trim();\n    const qty = Number(it.qty) || 0;\n    const rate = Number(it.rate) || 0;\n    if (!name || qty <= 0) continue;\n    const amount = qty * rate;\n    subtotal += amount;\n    renderItems.push({ name, qty, rate, amount });\n  }\n  const discountAmt = subtotal * discountPct / 100;\n  const afterDisc = subtotal - discountAmt;\n  const cgst = afterDisc * 0.025;\n  const sgst = afterDisc * 0.025;\n  const grandTotal = afterDisc + cgst + sgst;\n  const money = (n) => 'Rs. ' + n.toFixed(2);\n\n  class PDFDoc {\n    constructor() {\n      this.pages = [];\n      this.currentPage = null;\n      this.pageWidth = 226.77;\n      this.pageHeight = 600;\n      this.margin = 18;\n    }\n    newPage() { this.currentPage = { streams: [] }; this.pages.push(this.currentPage); }\n    setFont(bold, size) { this.currentPage.streams.push('/' + (bold ? 'F2' : 'F1') + ' ' + size + ' Tf'); }\n    setColor(r, g, b) {\n      this.currentPage.streams.push(r + ' ' + g + ' ' + b + ' rg');\n      this.currentPage.streams.push(r + ' ' + g + ' ' + b + ' RG');\n    }\n    drawRect(x, y, w, h, fill) {\n      this.currentPage.streams.push(x + ' ' + y + ' ' + w + ' ' + h + ' re ' + (fill !== false ? 'f' : 'S'));\n    }\n    drawText(text, x, y) {\n      const e = String(text || '').replace(/\\\\/g, '\\\\\\\\').replace(/\\(/g, '\\\\(').replace(/\\)/g, '\\\\)').replace(/\\u20B9/g, 'Rs.');\n      this.currentPage.streams.push('BT ' + x + ' ' + y + ' Td (' + e + ') Tj ET');\n    }\n    build() {\n      let buffers = []; let pos = 0; let offsets = []; let objCount = 0;\n      const ws = (s) => { const b = Buffer.from(s, 'latin1'); buffers.push(b); pos += b.length; };\n      const addO = (c) => { objCount++; offsets.push(pos); ws(objCount + ' 0 obj\\n' + c + '\\nendobj\\n'); return objCount; };\n      ws('%PDF-1.4\\n');\n      const f1 = addO('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');\n      const f2 = addO('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');\n      const res = addO('<< /Font << /F1 ' + f1 + ' 0 R /F2 ' + f2 + ' 0 R >> >>');\n      let pIds = [];\n      for (const page of this.pages) {\n        const stream = page.streams.join('\\n');\n        const sLen = Buffer.byteLength(stream, 'latin1');\n        const sId = addO('<< /Length ' + sLen + ' >>\\nstream\\n' + stream + '\\nendstream');\n        pIds.push(addO('<< /Type /Page /Parent PREF /MediaBox [0 0 ' + this.pageWidth + ' ' + this.pageHeight + '] /Contents ' + sId + ' 0 R /Resources ' + res + ' 0 R >>'));\n      }\n      const pagesId = addO('<< /Type /Pages /Kids [' + pIds.map(id => id + ' 0 R').join(' ') + '] /Count ' + this.pages.length + ' >>');\n      const catId = addO('<< /Type /Catalog /Pages ' + pagesId + ' 0 R >>');\n      const xrefPos = pos;\n      ws('xref\\n0 ' + (objCount + 1) + '\\n0000000000 65535 f \\n');\n      for (const o of offsets) ws(String(o).padStart(10, '0') + ' 00000 n \\n');\n      ws('trailer\\n<< /Size ' + (objCount + 1) + ' /Root ' + catId + ' 0 R >>\\nstartxref\\n' + xrefPos + '\\n%%EOF');\n      let result = Buffer.concat(buffers);\n      let resultStr = result.toString('latin1');\n      const replStr = pagesId + ' 0 R';\n      while (resultStr.includes('PREF')) resultStr = resultStr.replace('PREF', replStr);\n      return Buffer.from(resultStr, 'latin1');\n    }\n  }\n\n  const doc = new PDFDoc();\n  doc.newPage();\n  const W = doc.pageWidth, M = doc.margin, cW = W - 2 * M;\n\n  const charW = (s, fs) => String(s).length * fs * 0.55;\n  const centerX = (s, fs) => (W - charW(s, fs)) / 2;\n\n  const BLACK = [0, 0, 0];\n  const GRAY = [100/255, 100/255, 100/255];\n  const RED = [192/255, 57/255, 43/255];\n\n  const dashedDivider = (yPos) => {\n    doc.setColor(...GRAY);\n    const dashW = 2, gap = 1.5;\n    let x = M;\n    while (x < W - M) { doc.drawRect(x, yPos, dashW, 0.5); x += dashW + gap; }\n  };\n\n  let y = doc.pageHeight - M;\n\n  // Header\n  y -= 14;\n  doc.setColor(...BLACK); doc.setFont(true, 14);\n  let s = 'FORGEMIND GROCERY';\n  doc.drawText(s, centerX(s, 14), y);\n\n  y -= 12;\n  doc.setFont(false, 7); doc.setColor(...GRAY);\n  s = 'No 12, Main Street, Chennai - 600001'; doc.drawText(s, centerX(s, 7), y);\n  y -= 9;\n  s = 'Ph: 044-12345678 | info@forgemind.com'; doc.drawText(s, centerX(s, 7), y);\n  y -= 9;\n  s = 'GSTIN: 33AABCU9603R1ZM'; doc.drawText(s, centerX(s, 7), y);\n\n  y -= 8; dashedDivider(y);\n\n  y -= 14;\n  doc.setColor(...BLACK); doc.setFont(true, 11);\n  s = 'CASH RECEIPT'; doc.drawText(s, centerX(s, 11), y);\n\n  // Meta rows\n  y -= 14;\n  const drawMeta = (label, value) => {\n    doc.setColor(...GRAY); doc.setFont(false, 8);\n    doc.drawText(label, M, y);\n    doc.setColor(...BLACK);\n    doc.drawText(value, M + 50, y);\n    y -= 10;\n  };\n  drawMeta('Date:', istDateStr);\n  drawMeta('Time:', istTimeStr);\n  drawMeta('Cashier:', cashier);\n  drawMeta('Invoice #:', invoice);\n\n  y -= 2; dashedDivider(y);\n\n  // Items header\n  y -= 12;\n  doc.setColor(...BLACK); doc.setFont(true, 7);\n  doc.drawText('ITEM', M, y);\n  const qtyX = M + 95;\n  const rateX = M + 140;\n  const amtX = W - M;\n  doc.drawText('QTY', qtyX - charW('QTY', 7), y);\n  doc.drawText('RATE', rateX - charW('RATE', 7), y);\n  doc.drawText('AMT', amtX - charW('AMT', 7), y);\n\n  y -= 3;\n  doc.setColor(...BLACK); doc.drawRect(M, y, cW, 0.5);\n\n  // Items\n  if (renderItems.length === 0) {\n    y -= 14;\n    doc.setColor(...GRAY); doc.setFont(false, 8);\n    s = '(no items)'; doc.drawText(s, centerX(s, 8), y);\n  } else {\n    for (const it of renderItems) {\n      y -= 11;\n      let name = it.name;\n      const maxNameW = qtyX - M - 10 - charW('999', 8);\n      if (charW(name, 8) > maxNameW) {\n        while (name.length > 1 && charW(name + '...', 8) > maxNameW) name = name.slice(0, -1);\n        name = name + '...';\n      }\n      doc.setColor(...BLACK); doc.setFont(false, 8);\n      doc.drawText(name, M, y);\n      const qtyStr = String(it.qty);\n      doc.drawText(qtyStr, qtyX - charW(qtyStr, 8), y);\n      const rateStr = it.rate.toFixed(2);\n      doc.drawText(rateStr, rateX - charW(rateStr, 8), y);\n      const amtStr = it.amount.toFixed(2);\n      doc.drawText(amtStr, amtX - charW(amtStr, 8), y);\n    }\n  }\n\n  // Thick divider\n  y -= 8;\n  doc.setColor(...BLACK); doc.drawRect(M, y, cW, 1);\n\n  // Total rows\n  const drawTotalRow = (label, value, opts) => {\n    opts = opts || {};\n    y -= opts.bold ? 14 : 11;\n    doc.setColor(...(opts.labelColor || GRAY)); doc.setFont(!!opts.bold, opts.size || 8);\n    doc.drawText(label, M, y);\n    doc.setColor(...(opts.valueColor || BLACK)); doc.setFont(!!opts.bold, opts.size || 8);\n    doc.drawText(value, amtX - charW(value, opts.size || 8), y);\n  };\n\n  drawTotalRow('Sub Total', money(subtotal));\n  if (discountPct > 0) drawTotalRow('Discount ' + discountPct + '%', '- ' + money(discountAmt));\n  drawTotalRow('CGST (2.5%)', money(cgst));\n  drawTotalRow('SGST (2.5%)', money(sgst));\n\n  y -= 8;\n  doc.setColor(...BLACK); doc.drawRect(M, y, cW, 1);\n\n  drawTotalRow('TOTAL', money(grandTotal), { bold: true, size: 12, labelColor: BLACK, valueColor: RED });\n\n  // Payment\n  y -= 10; dashedDivider(y);\n  y -= 14;\n  doc.setColor(...GRAY); doc.setFont(false, 8);\n  doc.drawText('Payment:', M, y);\n  doc.setColor(...BLACK);\n  doc.drawText(payment, M + 50, y);\n\n  y -= 10; dashedDivider(y);\n\n  // Footer\n  y -= 14;\n  doc.setColor(...BLACK); doc.setFont(true, 9);\n  s = '* * * THANK YOU * * *'; doc.drawText(s, centerX(s, 9), y);\n\n  y -= 10;\n  doc.setColor(...GRAY); doc.setFont(false, 7);\n  s = 'Visit Again!'; doc.drawText(s, centerX(s, 7), y);\n  y -= 9;\n  s = 'Goods once sold will not be taken back.'; doc.drawText(s, centerX(s, 7), y);\n  y -= 9;\n  s = 'This is a computer-generated receipt.'; doc.drawText(s, centerX(s, 7), y);\n\n  return {\n    buffer: doc.build(),\n    fileName: 'grocery-bill-' + invoice + '.pdf',\n    meta: { invoice, subtotal, discountAmt, cgst, sgst, grandTotal, itemCount: renderItems.length }\n  };\n})();\n\nreturn [{\n  json: { fileName: result.fileName, ...result.meta },\n  binary: { data: await this.helpers.prepareBinaryData(result.buffer, result.fileName, 'application/pdf') }\n}];\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        -192
+      ],
+      "id": "8ad93ffa-eae3-435a-8215-83600ec08db5",
+      "name": "Build Bill PDF"
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "options": {
+          "responseCode": 200,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/pdf"
+              },
+              {
+                "name": "Content-Disposition",
+                "value": "=attachment; filename=\"{{ $json.fileName }}\""
+              }
+            ]
+          }
+        }
+      },
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        448,
+        -192
+      ],
+      "id": "b05de510-9210-4c57-b0f6-b2e685b7b04c",
+      "name": "Respond to Webhook"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "1By7s5ou1jh4CHKAqVXztzGnTvomuPJ3yf4ISP2GxTq0",
+          "mode": "list",
+          "cachedResultName": "Grocery List",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1By7s5ou1jh4CHKAqVXztzGnTvomuPJ3yf4ISP2GxTq0/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Sheet1",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/1By7s5ou1jh4CHKAqVXztzGnTvomuPJ3yf4ISP2GxTq0/edit#gid=0"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "Invoice Number": "={{ $('Webhook').item.json.body.invoice }}",
+            "Quantity": "={{ $json.qty }}",
+            "Sub total": "={{ $json.rate }}",
+            "Item": "={{ $json.name }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "Invoice Number",
+              "displayName": "Invoice Number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Item",
+              "displayName": "Item",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "Quantity",
+              "displayName": "Quantity",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "Sub total",
+              "displayName": "Sub total",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        448,
+        0
+      ],
+      "id": "454e6cc7-6118-4049-bce0-25d1ea458ea6",
+      "name": "Append row in sheet",
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "s8sEk2fyuhTnpgHh",
+          "name": "Google Sheets contact@Forge"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "body.items",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        224,
+        0
+      ],
+      "id": "33d6c7e5-fa99-433c-aeba-f5c2e920b62e",
+      "name": "Split Out"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Build Bill PDF",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Split Out",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Bill PDF": {
+      "main": [
+        [
+          {
+            "node": "Respond to Webhook",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append row in sheet": {
+      "main": [
+        []
+      ]
+    },
+    "Split Out": {
+      "main": [
+        [
+          {
+            "node": "Append row in sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": true,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "versionId": "90446fc6-0047-43d2-8480-301a5d71c8c4",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "68aa8f5167608c6b5afee3b968be4726e841213c8d18a3c66cddf36d2bf3bb5a"
+  },
+  "id": "ZnSW6cXpcOP3XZ1F",
+  "tags": []
+}
